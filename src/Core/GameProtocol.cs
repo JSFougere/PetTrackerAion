@@ -29,19 +29,26 @@ public static class GameProtocol
         return false;
     }
 
-    public static LocalCharacter? Local(byte opcode, byte family, ReadOnlySpan<byte> body)
+    public static LocalCharacter? Local(byte opcode, byte family, ReadOnlySpan<byte> body) => Local(opcode, family, body, out _);
+
+    public static LocalCharacter? Local(byte opcode, byte family, ReadOnlySpan<byte> body, out string outcome)
     {
+        outcome = "Different message";
         if (opcode != 0x33 || family != 0x36)
             return null;
         int p = 0;
-        if (!Var(body, ref p, out int entity) || entity is < 100 or > 999999 || p + 6 > body.Length)
+        outcome = "Invalid identity entity or header";
+        if (!Var(body, ref p, out int entity) || entity <= 0 || p + 6 > body.Length)
             return null;
         p += 4;
+        outcome = "Unsupported identity marker";
         if (body[p++] is not (7 or 55 or 63))
             return null;
+        outcome = "Invalid identity name length";
         int length = body[p++];
         if (length is < 1 or > 30 || p + length + 2 > body.Length)
             return null;
+        outcome = "Invalid identity name encoding or characters";
         string name;
         try
         {
@@ -55,6 +62,7 @@ public static class GameProtocol
         if (!name.Any(char.IsLetter) || name.Any(c => !(char.IsLetterOrDigit(c) || c is '\'' or '-' or '_')))
             return null;
         p += length;
+        outcome = "Decoded identity";
         return new(entity, name, BinaryPrimitives.ReadUInt16LittleEndian(body[p..]));
     }
 
