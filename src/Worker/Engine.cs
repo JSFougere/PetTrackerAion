@@ -115,13 +115,16 @@ public sealed class Engine : IDisposable
     {
         frames++;
         activity.Frame(op, family, Active == flow && Tracker.Ready);
-        if (GameProtocol.Local(op, family, body) is { } local)
+        var identity = GameProtocol.Local(op, family, body, out string identityOutcome);
+        if (op == 0x33 && family == 0x36 && identity == null)
+            Trace("Identity", identityOutcome);
+        if (identity is { } local)
         {
             if (Active == flow)
                 ClearObservations();
             lastIdentity = DateTimeOffset.UtcNow;
             if (n.Local != local)
-                Trace("Character", local.Name + " detected");
+                Trace("Character", "Local identity detected");
             bool changed = n.Local != null && (n.Local.Name != local.Name || n.Local.ServerToken != local.ServerToken);
             if (changed)
             {
@@ -240,7 +243,7 @@ public sealed class Engine : IDisposable
                 };
                 next.Save(Path.Combine(root, "profiles.json"));
                 selected.LinkedCharacters = candidate.LinkedCharacters;
-                Trace("Account", n.Local.Name + " joined the shared collection");
+                Trace("Account", "Character joined the shared collection");
             }
         }
 
