@@ -14,6 +14,7 @@ public sealed class GameConnections
     readonly Func<string, GameConnectionScan> scan;
     readonly Func<long> clock;
     long next;
+    readonly Dictionary<string, long> rejected = new();
     sealed record State(HashSet<string> Peers, HashSet<int> Owners, long Generation);
     State state = new(new(), new(), 0);
     public GameConnections() : this(Scan, () => Environment.TickCount64)
@@ -42,8 +43,20 @@ public sealed class GameConnections
             // packet could lose the character identity or collection baseline.
             lock (gate)
             {
-                if (clock() >= next)
+                // A just-created game socket can appear inside the refresh interval.
+                // Its first payload may be the only identity record: scan once for
+                // each unknown endpoint rather than discarding it on the global timer.
+                if (!Volatile.Read(ref state).Peers.Contains(key) &&
+                    (!rejected.TryGetValue(key, out long retry) || clock() >= retry))
+                {
                     RefreshLocked();
+                    if (!Volatile.Read(ref state).Peers.Contains(key))
+                    {
+                        if (rejected.Count >= 512)
+                            rejected.Clear();
+                        rejected[key] = clock() + 100;
+                    }
+                }
                 return Volatile.Read(ref state).Peers.Contains(key);
             }
         }

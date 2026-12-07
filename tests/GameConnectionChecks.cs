@@ -30,10 +30,14 @@ static class GameConnectionChecks
         bool Allows(GameConnectionPeer p) => connections.Allows(p.Source, p.SourcePort, p.Destination, p.DestinationPort);
         check(Allows(oldPeer) && scans == 1 && connections.Generation == 1 && connections.GameRunning, "First packet discovers its game connection before admission");
         check(connections.Allows("::ffff:192.0.2.1", 13328, "::ffff:192.0.2.2", 50001), "IPv4-mapped IPv6 endpoints preserve connection identity");
-        check(!connections.Allows(oldPeer.Source, 13328, oldPeer.Destination, 50003) && scans == 1, "A different endpoint is not admitted from a cached peer");
+        check(!connections.Allows(oldPeer.Source, 13328, oldPeer.Destination, 50003) && scans == 2, "An unknown endpoint is checked against ownership before rejection");
+        check(!connections.Allows(oldPeer.Source, 13328, oldPeer.Destination, 50003) && scans == 2, "Rejected traffic is throttled per endpoint");
         owners.Add(202);
         peers.Add(newPeer);
-        check(connections.Generation == 1 && !Allows(newPeer), "Mutable discovery results cannot alter a published snapshot");
+        check(connections.Generation == 1, "Mutable discovery results cannot alter a published snapshot");
+        check(Allows(newPeer) && connections.Generation == 2 && scans == 3, "A new game socket's first payload is admitted inside the global refresh interval");
+        var waitingPeer = new GameConnectionPeer("192.0.2.4", 13328, "192.0.2.2", 50004);
+        peers.Add(waitingPeer);
         now = 200;
         block = true;
         var refresh = Task.Factory.StartNew(connections.Refresh, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -44,12 +48,12 @@ static class GameConnectionChecks
             check(entered.Wait(TimeSpan.FromSeconds(2)), "Background connection scan entered the controlled slow OS boundary");
             established = Enumerable.Range(0, 4).Select(_ => Task.Factory.StartNew(() => Allows(oldPeer), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
             check(Task.WaitAll(established, TimeSpan.FromSeconds(1)) && established.All(t => t.Result), "Established adapter packets must not block behind a slow connection scan");
-            check(connections.Generation == 1 && connections.GameRunning, "Process generation remains unchanged while discovery is incomplete");
+            check(connections.Generation == 2 && connections.GameRunning, "Process generation remains unchanged while discovery is incomplete");
             using var queryEntered = new ManualResetEventSlim();
             firstPacket = Task.Factory.StartNew(() =>
             {
                 queryEntered.Set();
-                return Allows(newPeer);
+                return Allows(waitingPeer);
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             check(queryEntered.Wait(TimeSpan.FromSeconds(2)) && !firstPacket.Wait(100), "A new connection waits for the scan instead of dropping its first packet");
         }
@@ -60,7 +64,7 @@ static class GameConnectionChecks
             Task.WaitAll(established);
             firstPacket?.GetAwaiter().GetResult();
         }
-        check(firstPacket?.Result == true && connections.Generation == 2 && scans == 2, "Complete scan atomically publishes the new owner generation and admits the waiting packet");
+        check(firstPacket?.Result == true && connections.Generation == 2 && scans == 4, "Complete scan atomically publishes the new owner generation and admits the waiting packet");
         block = false;
         connections.Refresh();
         check(connections.Generation == 2, "Unchanged process owners do not reset a live tracker generation");

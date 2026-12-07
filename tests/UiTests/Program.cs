@@ -300,6 +300,7 @@ public static class UiChecks
         {
             Profiles = new() { accountBinding },
             DetectedCharacter = "Encore",
+            DetectedIdentitySequence = 1,
             Status = "Encore — link to account"
         };
         host.Preview(view);
@@ -1050,12 +1051,9 @@ public static class UiChecks
         Check(host.PetOverlayPreferences.Hotkey == 0 && Children(recorder).OfType<Button>().Any(b => Equals(b.Content, "Disabled")), "Clear removes the shortcut and updates its label");
         condensed.ShowSection("Account");
         Pump(30);
-        var share = Children(condensed).OfType<CheckBox>().Single(c => Equals(c.Content, "Share progress across all characters"));
-        share.IsChecked = true;
-        Pump(350);
-        Check(host.PetOverlayPreferences.ShareAllCharacters, "Shared-character preference saves through its real settings control");
-        Check(!Children(condensed).OfType<Button>().Any(b => Equals(b.Content, "Reset this section") && b.IsVisible), "Account page has no reset that could discard sharing consent");
-        share.BringIntoView();
+        Check(!Children(condensed).OfType<CheckBox>().Any(c => Equals(c.Content, "Share progress across all characters")), "Account settings cannot authorize automatic links to unknown characters");
+        Check(Children(condensed).OfType<TextBlock>().Any(t => t.Text.Contains("Link each new character")), "Account settings explain explicit links and separate collections");
+        Check(!Children(condensed).OfType<Button>().Any(b => Equals(b.Content, "Reset this section") && b.IsVisible), "Account page has no reset that could discard membership");
         Pump(50);
         Program.Save(condensed, Path.Combine(folder, "shared-account-general.png"), 780, 700);
         condensed.ShowConnection();

@@ -5,6 +5,8 @@ namespace PetTracker;
 public class AppSettings
 {
     public List<FinderPreset> FinderPresets { get; set; } = new();
+    // Legacy preference retained for file compatibility. It cannot grant account
+    // membership; unknown characters always require an explicit local link.
     public bool ShareAllCharacters { get; set; }
     // Retained for settings-file compatibility. Walking guidance is not ready for
     // distribution; neither old preferences nor IPC patches may enable it.

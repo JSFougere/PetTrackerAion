@@ -28,6 +28,16 @@ Builds, player data, captures, key files and Visual Studio settings must remain
 untracked. A scanner report can contain secrets: keep raw reports outside the
 public source tree and redact all diagnostic output.
 
+Current connection-status files use the shareable report allowlist. Identity
+diagnostics contain typed rejection counts; decoder faults and activity checks
+do not retain opaque network bytes. Collections, profile bindings and backups
+remain personal local data. Existing older logs are not automatically scrubbed.
+
+Character names, server tokens and transient entity IDs are not account IDs.
+Unknown characters require an explicit account link, and previously verified
+character/server pairs may select their own local account. Do not use the legacy
+sharing preference as evidence that two characters belong to one game account.
+
 Detailed audit reports are kept privately and are excluded from source archives
 and version control. Neither source inspection nor a clean dependency database
 scan guarantees the absence of vulnerabilities or approval by the game publisher.

@@ -6,6 +6,16 @@ namespace PetTracker;
 // text or exceptions into a report intended to be shared with another person.
 public static class SupportReport
 {
+    static string? FaultCategory(string? reason) => reason switch
+    {
+        null => null,
+        "Decoder buffer limit exceeded" or "Invalid compressed stream" or
+        "Invalid frame length inside compressed block" or "Invalid frame boundary inside compressed block" or
+        "Invalid nested compression header" or "Invalid nested compression size" or "Invalid nested compressed block" or
+        "Unexpected soul batch layout" or "Unsupported soul batch entry" or "Unexpected collection snapshot" => reason,
+        _ => "Unclassified decoder failure"
+    };
+
     public static string Create(WorkerView view, string version)
     {
         var h = view.Health;
@@ -39,6 +49,10 @@ public static class SupportReport
                 h.ActiveInterruptions, h.BackgroundInterruptions, h.RetiredFlows,
                 h.LastPayload, h.LastIdentity, h.LastReward
             },
+            // Typed counts explain unsupported login formats and binding failures
+            // without exporting names, server tokens, entity IDs or body prefixes.
+            Identity = h?.Identity,
+            LastDecoderFailure = FaultCategory(h?.LastFault?.Reason),
             Note = "Adapter counters include other network traffic. Idle connection cleanup is not a stream interruption."
         }, new JsonSerializerOptions { WriteIndented = true });
     }

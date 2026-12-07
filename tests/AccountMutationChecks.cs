@@ -17,8 +17,11 @@ static class AccountMutationChecks
             identify(engine, "first", "Encore");
             snapshot(engine, "first", 7);
             if (action is "link" or "select")
-                identify(engine, "second", "Zero");
+                identify(engine, "second", action == "link" ? "LinkCandidate" : "Zero");
             engine.Flush();
+            bool readyBefore = engine.Tracker.Ready;
+            string? activeBefore = engine.Active, profileBefore = engine.Tracker.ProfileKey;
+            int expected = readyBefore ? 8 : 7;
             string bookPath = Path.Combine(folder, "profiles.json");
             string before = JsonSerializer.Serialize(engine.Book);
             byte[] original = File.ReadAllBytes(bookPath);
@@ -26,7 +29,7 @@ static class AccountMutationChecks
             {
                 "select" => new Command("select", Key: second),
                 "create" => new Command("create", Name: "Rave", AccountName: "Third account"),
-                "link" => new Command("link", Key: first, Name: "Zero"),
+                "link" => new Command("link", Key: first, Name: "LinkCandidate", IdentitySequence: engine.View(true, 1, 0, 0, 0, true).DetectedIdentitySequence),
                 _ => new Command("rename", Key: first, AccountName: "Renamed account")
             };
             using (var held = File.Open(bookPath, FileMode.Open, FileAccess.Read, FileShare.Read))
@@ -41,10 +44,10 @@ static class AccountMutationChecks
                     failed = true;
                 }
                 check(failed, "A locked account book rejects " + action);
-                check(JsonSerializer.Serialize(engine.Book) == before && engine.Tracker.Ready && engine.Active == "first" && engine.Tracker.ProfileKey == first, "Rejected " + action + " preserves account membership, selection and live binding");
+                check(JsonSerializer.Serialize(engine.Book) == before && engine.Tracker.Ready == readyBefore && engine.Active == activeBefore && engine.Tracker.ProfileKey == profileBefore, "Rejected " + action + " preserves account membership, selection and binding state");
                 reward(engine, "first");
                 engine.Flush();
-                check(engine.Tracker.Profile.Pets[1066].CurrentSouls == 8 && !engine.Tracker.Profile.Pets[1066].ProgressNeedsSync, "Rewards continue once on the original account after rejected " + action);
+                check(engine.View(true, 1, 0, 0, 0, true).Profile.Pets[1066].CurrentSouls == expected, "Rejected " + action + " accepts rewards only while the original identity is still current");
                 check(File.ReadAllBytes(bookPath).SequenceEqual(original), "Rejected " + action + " leaves the persisted account book unchanged");
             }
             engine.Execute(command);
@@ -54,11 +57,11 @@ static class AccountMutationChecks
             {
                 "select" => saved.SelectedProfileKey == second && engine.Tracker.Ready && engine.Tracker.ProfileKey == second,
                 "create" => saved.Profiles.Count == 3 && saved.Selected!.Label == "Third account",
-                "link" => saved.SelectedProfileKey == first && saved.Selected!.Matches("Zero") && engine.Tracker.Ready && engine.Tracker.CharacterName == "Zero",
+                "link" => saved.SelectedProfileKey == first && saved.Selected!.Matches("LinkCandidate") && engine.Tracker.Ready && engine.Tracker.CharacterName == "LinkCandidate",
                 _ => saved.SelectedProfileKey == first && saved.Selected!.Label == "Renamed account" && engine.Tracker.Ready
             }, "Retry applies the requested account change: " + action);
             var firstProfile = JsonSerializer.Deserialize<Profile>(File.ReadAllText(Path.Combine(folder, "profiles", first + ".json")))!;
-            check(firstProfile.Pets[1066].CurrentSouls == 8 && firstProfile.AccountKey == first, "Successful " + action + " preserves the original account's last reward");
+            check(firstProfile.Pets[1066].CurrentSouls == expected && firstProfile.AccountKey == first, "Successful " + action + " preserves the original account's last accepted reward");
         }
         string blockedFolder = Path.Combine(root, "account-outgoing-save");
         using var blockedEngine = new Engine(blockedFolder);

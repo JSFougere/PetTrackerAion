@@ -8,8 +8,8 @@ public sealed record ProtocolActivityView(
     DateTimeOffset? CheckStarted,
     DateTimeOffset? CheckUntil,
     IReadOnlyList<ActivityFrameSample> Samples);
-// Counters run continuously. Byte samples require a deliberate, time-limited
-// activity check and only include the known numeric combat/collection lanes.
+// Counters run continuously. A deliberate, time-limited check records message
+// metadata only: even supported lanes can contain opaque personal fields.
 public sealed class ProtocolActivity
 {
     readonly Dictionary<string, long> pets = new(), active = new(), outcomes = new();
@@ -49,7 +49,7 @@ public sealed class ProtocolActivity
         string message = $"{family:X2}:{op:X2}";
         if (samples.Count(s => s.Message == message) >= 16)
             samples.RemoveAt(samples.FindIndex(s => s.Message == message));
-        samples.Add(new(now, $"{family:X2}:{op:X2}", result, body.Length, Convert.ToHexString(body[..Math.Min(body.Length, 192)])));
+        samples.Add(new(now, $"{family:X2}:{op:X2}", result, body.Length, ""));
         if (samples.Count > 128)
             samples.RemoveAt(0);
     }

@@ -28,6 +28,7 @@ public sealed class Engine : IDisposable
     readonly ProtocolActivity activity = new();
     readonly NearbyWorld nearby;
     long payloads, frames, rewards, decoderFaults, activeInterruptions, backgroundInterruptions, retiredFlows;
+    long identityCandidates, identitiesDecoded, invalidIdentityHeader, unsupportedIdentityMarker, invalidIdentityLength, invalidIdentityName, bindingRejected;
     DateTimeOffset? lastPayload, lastIdentity, lastReward;
     string lastInterruption = "";
     DecodeFault? lastFault;
@@ -45,13 +46,16 @@ public sealed class Engine : IDisposable
             events.RemoveAt(0);
     }
 
-    ConnectionDiagnostics Health() => new(payloads, frames, rewards, decoderFaults, lastPayload, lastIdentity, lastReward, lastInterruption, events.ToArray(), lastFault, activity.View(), activeInterruptions, backgroundInterruptions, retiredFlows);
+    ConnectionDiagnostics Health() => new(payloads, frames, rewards, decoderFaults, lastPayload, lastIdentity, lastReward, lastInterruption, events.ToArray(), lastFault, activity.View(), activeInterruptions, backgroundInterruptions, retiredFlows,
+        new(identityCandidates, identitiesDecoded, invalidIdentityHeader, unsupportedIdentityMarker, invalidIdentityLength, invalidIdentityName, bindingRejected));
     sealed class Node
     {
         public CollectionWire Wire = null!;
         public LocalCharacter? Local;
         public long IdentitySequence;
         public CollectionSnapshot? Snapshot;
+        public bool SnapshotAwaitsIdentity;
+        public bool IdentitySinceSnapshot;
         public bool Reliable;
         public DateTimeOffset Sync;
         public Dictionary<int, int> Deltas = new();
@@ -116,10 +120,38 @@ public sealed class Engine : IDisposable
         frames++;
         activity.Frame(op, family, Active == flow && Tracker.Ready);
         var identity = GameProtocol.Local(op, family, body, out string identityOutcome);
-        if (op == 0x33 && family == 0x36 && identity == null)
-            Trace("Identity", identityOutcome);
+        if (op == 0x33 && family == 0x36)
+        {
+            identityCandidates++;
+            if (identity == null)
+            {
+                switch (identityOutcome)
+                {
+                    case "Invalid identity entity or header": invalidIdentityHeader++; break;
+                    case "Unsupported identity marker": unsupportedIdentityMarker++; break;
+                    case "Invalid identity name length": invalidIdentityLength++; break;
+                    default: invalidIdentityName++; break;
+                }
+                Trace("Identity", identityOutcome);
+                // A rejected identity can be a new character. Do not retain a
+                // writable old identity or its ledger after an unsupported record.
+                identitySequence++;
+                Invalidate(flow, true, "Identity record rejected");
+                if (Active != null)
+                {
+                    Tracker.Save();
+                    Tracker.Pause();
+                    ClearObservations();
+                    Active = null;
+                    Release?.Invoke();
+                }
+            }
+            else
+                identitiesDecoded++;
+        }
         if (identity is { } local)
         {
+            bool hadIdentity = n.Local != null, hadPendingSnapshot = n.SnapshotAwaitsIdentity;
             if (Active == flow)
                 ClearObservations();
             lastIdentity = DateTimeOffset.UtcNow;
@@ -128,12 +160,12 @@ public sealed class Engine : IDisposable
             bool changed = n.Local != null && (n.Local.Name != local.Name || n.Local.ServerToken != local.ServerToken);
             if (changed)
             {
-                // The account snapshot may arrive BEFORE the alt's identity on the same TCP
-                // stream. Keep that baseline only for an explicitly shared account. Never
-                // restore Reliable here: a real capture gap still needs a fresh snapshot.
+                // Preserve an old ledger only for explicitly linked characters. A
+                // deferred login snapshot instead belongs to this newly decoded identity.
+                // A real capture gap still requires a fresh snapshot.
                 var selected = Book.Selected;
-                bool sameAccount = selected?.IsAccount == true && selected.Matches(n.Local!.Name) && (Settings.ShareAllCharacters || selected.Matches(local.Name));
-                if (!sameAccount)
+                bool sameAccount = selected?.IsAccount == true && selected.Accepts(n.Local!) && selected.Accepts(local);
+                if (!sameAccount && !n.SnapshotAwaitsIdentity)
                 {
                     n.Snapshot = null;
                     n.Deltas.Clear();
@@ -150,9 +182,16 @@ public sealed class Engine : IDisposable
             }
 
             n.Local = local;
+            n.IdentitySinceSnapshot = n.Snapshot == null || hadIdentity && !hadPendingSnapshot;
+            n.SnapshotAwaitsIdentity = false;
             n.IdentitySequence = ++identitySequence;
             if (Book.Profiles.Count == 0)
                 Execute(new("create", Name: local.Name, AccountName: "My account"));
+            // Only a previously verified character/server pair can select an
+            // existing collection automatically. No protocol account ID is known.
+            var owners = Book.Profiles.Where(p => p.Verified(local)).ToArray();
+            if (owners.Length == 1 && owners[0] != Book.Selected)
+                Select(owners[0]);
             Bind(flow, n);
         }
 
@@ -223,38 +262,22 @@ public sealed class Engine : IDisposable
     void Bind(string flow, Node n)
     {
         var selected = Book.Selected;
-        if (selected == null || n.Local == null)
+        if (selected == null || n.Local == null || n.SnapshotAwaitsIdentity)
             return;
         // Account membership does not make an older character connection current.
         // Keep the observation watermark even when the newest flow loses its identity.
-        if (selected.IsAccount && n.IdentitySequence < identitySequence)
+        if (n.IdentitySequence < identitySequence)
             return;
-        if (Settings.ShareAllCharacters && selected.IsAccount)
+        if (!selected.Accepts(n.Local) || Book.Profiles.Any(p => p != selected && p.Verified(n.Local)))
         {
-            if (!selected.Matches(n.Local.Name))
-            {
-                var candidate = JsonSerializer.Deserialize<LocalProfileBinding>(JsonSerializer.Serialize(selected))!;
-                candidate.LinkedCharacters.Add(n.Local.Name);
-                candidate.Validate();
-                var next = new LocalProfileBook
-                {
-                    SelectedProfileKey = Book.SelectedProfileKey,
-                    Profiles = Book.Profiles.Select(p => p == selected ? candidate : p).ToList()
-                };
-                next.Save(Path.Combine(root, "profiles.json"));
-                selected.LinkedCharacters = candidate.LinkedCharacters;
-                Trace("Account", "Character joined the shared collection");
-            }
-        }
-
-        if (!selected.Matches(n.Local.Name) || !selected.IsAccount && selected.ServerToken is int token && n.Local.ServerToken != 0 && token != n.Local.ServerToken)
-        {
-            if (Active == flow)
+            bindingRejected++;
+            if (Active != null)
             {
                 Tracker.Save();
                 Tracker.Pause();
                 ClearObservations();
                 Active = null;
+                Release?.Invoke();
             }
 
             return;
@@ -268,10 +291,15 @@ public sealed class Engine : IDisposable
             Tracker.Pause();
         }
 
-        if (!selected.IsAccount && selected.ServerToken == null && n.Local.ServerToken != 0)
+        if (!selected.Verified(n.Local))
         {
-            selected.ServerToken = n.Local.ServerToken;
-            Book.Save(Path.Combine(root, "profiles.json"));
+            var candidate = JsonSerializer.Deserialize<LocalProfileBinding>(JsonSerializer.Serialize(selected))!;
+            candidate.VerifiedCharacters.Add(new(n.Local.Name, n.Local.ServerToken));
+            if (!candidate.IsAccount && candidate.ServerToken == null && n.Local.ServerToken != 0)
+                candidate.ServerToken = n.Local.ServerToken;
+            BookWith(candidate, Book.SelectedProfileKey).Save(Path.Combine(root, "profiles.json"));
+            selected.VerifiedCharacters = candidate.VerifiedCharacters;
+            selected.ServerToken = candidate.ServerToken;
         }
 
         if (Active != flow)
@@ -300,17 +328,28 @@ public sealed class Engine : IDisposable
 
     void Event(string flow, Node n, CollectionWireEvent e)
     {
-        bool bound = Active == flow && Tracker.Ready;
+        bool bound = Active == flow && Tracker.Ready && !n.SnapshotAwaitsIdentity;
         if (e.Snapshot is { } snapshot)
         {
+            // A second complete login collection can precede a character/account
+            // change on the same TCP stream. Wait for its identity before writing
+            // that baseline to the previously active collection.
+            bool awaitIdentity = n.Local != null && n.Snapshot != null && n.Reliable && !n.IdentitySinceSnapshot;
             n.Snapshot = snapshot;
+            n.SnapshotAwaitsIdentity = awaitIdentity;
+            n.IdentitySinceSnapshot = false;
             n.Sync = DateTimeOffset.UtcNow;
             n.Deltas.Clear();
             n.Stale.Clear();
             n.SpendRanks.Clear();
             n.Reliable = true;
             Trace("Collection", $"Validated snapshot: {snapshot.Ranks.Count} owned pets");
-            if (n.Local != null)
+            if (awaitIdentity && bound)
+            {
+                Tracker.InvalidateProgress();
+                dirty = true;
+            }
+            if (n.Local != null && !awaitIdentity)
                 Bind(flow, n);
             return;
         }
@@ -397,6 +436,7 @@ public sealed class Engine : IDisposable
         if (nodes.TryGetValue(flow, out var n))
         {
             n.Reliable = false;
+            n.SnapshotAwaitsIdentity = false;
             n.SpendRanks.Clear();
             if (restarted)
             {
@@ -516,16 +556,16 @@ public sealed class Engine : IDisposable
         lock (Gate)
         {
             Profile profile = Tracker.Ready ? Tracker.Profile : Saved();
-            bool synced = Tracker.Ready && Active != null && nodes[Active].Reliable && nodes[Active].Snapshot != null;
+            bool synced = Tracker.Ready && Active != null && nodes[Active].Reliable && !nodes[Active].SnapshotAwaitsIdentity && nodes[Active].Snapshot != null;
             var selected = Book.Selected;
-            var detected = nodes.Values.Where(n => n.Local != null).OrderByDescending(n => n.IdentitySequence).FirstOrDefault()?.Local;
+            var detected = nodes.Values.FirstOrDefault(n => n.Local != null && n.IdentitySequence == identitySequence)?.Local;
             bool wrongName = selected != null && detected != null && !selected.Matches(detected.Name);
-            bool wrongServer = selected?.IsAccount == false && selected.ServerToken is int token && detected != null && detected.ServerToken != 0 && token != detected.ServerToken;
+            bool wrongServer = selected != null && detected != null && !wrongName && !selected.Accepts(detected);
             bool firstRun = Book.Profiles.Count == 0;
             string accountStatus = firstRun ? (game ? "Waiting for character login" : "Waiting for Aion 2") : "Choose your account";
             string accountDetail = firstRun ? (game ? "Log into your character to load pet ranks and soul totals automatically. If you are already playing, return to character selection and log in again. No account setup is needed." : "Open Aion 2 and log into your character. Pet Tracker will set up your collection automatically.") : "Open Settings > Account > Manage accounts to choose your saved account.";
             string status = CaptureError.Length > 0 ? "Capture unavailable" : !running ? "Capture stopped" : selected == null ? accountStatus : !game ? "Waiting for Aion 2" : !Tracker.Ready ? wrongName ? selected.IsAccount ? $"{detected!.Name} — link to account" : $"{detected!.Name} detected — choose profile" : wrongServer ? "Character server differs" : "Waiting for your character…" : !synced ? "Collection sync needed" : "Live";
-            string detail = CaptureError.Length > 0 ? CaptureError : !running ? "Open Settings > Help > Advanced troubleshooting to restart capture." : selected == null ? accountDetail : !game ? "Open Aion 2 to connect your character." : !Tracker.Ready ? wrongName ? $"Selected account: {selected.Label}. Open Settings > Account > Manage accounts to link {detected!.Name} or select another account. Pet collections are account-wide." : wrongServer ? $"The detected server differs from {selected.Label}. Choose this character's account in Settings > Account > Manage accounts." : "Waiting for your character record. If you are already in game, return to character selection and log in again. " + (Settings.ShareAllCharacters ? "New characters join your selected account automatically." : "You can link a new character in Settings > Account > Manage accounts.") : !synced ? "Your saved collection is available. Start Pet Tracker before the next full game login to sync current totals." : "Connected to " + Tracker.CharacterName + ". Collection synchronized. " + (lastReward.HasValue ? "Last soul reward: " + lastReward.Value.ToLocalTime().ToString("T") + "." : "Waiting for pet activity.");
+            string detail = CaptureError.Length > 0 ? CaptureError : !running ? "Open Settings > Help > Advanced troubleshooting to restart capture." : selected == null ? accountDetail : !game ? "Open Aion 2 to connect your character." : !Tracker.Ready ? wrongName ? $"Selected account: {selected.Label}. Open Settings > Account > Manage accounts to link {detected!.Name} or select another account. Pet collections are account-wide." : wrongServer ? $"The detected server differs from {selected.Label}. Choose this character's account in Settings > Account > Manage accounts." : "Waiting for your character record. If you are already in game, return to character selection and log in again. You can link a new character in Settings > Account > Manage accounts." : !synced ? "Your saved collection is available. Start Pet Tracker before the next full game login to sync current totals." : "Connected to " + Tracker.CharacterName + ". Collection synchronized. " + (lastReward.HasValue ? "Last soul reward: " + lastReward.Value.ToLocalTime().ToString("T") + "." : "Waiting for pet activity.");
             if (!synced && Tracker.Ready)
                 detail = "Connected to " + Tracker.CharacterName + ". Recent pet rewards remain visible; totals are last-known until a fresh collection arrives." + (lastInterruption.Length > 0 ? " Last interruption: " + lastInterruption : " Start tracking before the next full game login to synchronize totals.");
             if (maintenanceError.Length > 0)
@@ -534,7 +574,7 @@ public sealed class Engine : IDisposable
                 detail = maintenanceError;
             }
 
-            return new(3, profile, Tracker.Ready, status, detail, Tracker.CharacterName, Book.Profiles, Book.SelectedProfileKey, Tracker.RecentActivities.ToList(), Tracker.LastRankIncrease, LastSync, devices, rx, drops, gaps, Settings, DetectedCharacter: detected?.Name, Health: Health(), WorkerProcessId: Environment.ProcessId, Nearby: Tracker.Ready ? nearby.View(DateTimeOffset.UtcNow, Settings.NearbyStaleSeconds, Settings.ExperimentalDirections) : Array.Empty<NearbyPet>(), Market: running && game && CaptureError.Length == 0 && Tracker.Ready ? market.Values.Where(s => s.Fresh(DateTimeOffset.UtcNow)).ToArray() : Array.Empty<MarketStock>(), CollectionSynced: synced && running && game && CaptureError.Length == 0, Farming: Tracker.Ready ? Tracker.Farming.View() : null);
+            return new(3, profile, Tracker.Ready, status, detail, Tracker.CharacterName, Book.Profiles, Book.SelectedProfileKey, Tracker.RecentActivities.ToList(), Tracker.LastRankIncrease, LastSync, devices, rx, drops, gaps, Settings, DetectedCharacter: detected?.Name, Health: Health(), WorkerProcessId: Environment.ProcessId, Nearby: Tracker.Ready ? nearby.View(DateTimeOffset.UtcNow, Settings.NearbyStaleSeconds, Settings.ExperimentalDirections) : Array.Empty<NearbyPet>(), Market: running && game && CaptureError.Length == 0 && Tracker.Ready ? market.Values.Where(s => s.Fresh(DateTimeOffset.UtcNow)).ToArray() : Array.Empty<MarketStock>(), CollectionSynced: synced && running && game && CaptureError.Length == 0, Farming: Tracker.Ready ? Tracker.Farming.View() : null, DetectedIdentitySequence: detected == null ? null : identitySequence);
         }
     }
 
@@ -545,7 +585,8 @@ public sealed class Engine : IDisposable
             try
             {
                 var view = View(running, devices, received, dropped, gaps, game);
-                Storage.Save(Path.Combine(root, "connection-status.json"), new { Version = typeof(Engine).Assembly.GetName().Version?.ToString(), RecordedUtc = DateTimeOffset.UtcNow, view.Status, view.Detail, view.Ready, view.Character, view.DetectedCharacter, Account = Book.Selected?.Label, view.Devices, view.Received, view.Dropped, view.Gaps, view.LastSync, RecentPets = view.Recent.Count, NearbyPets = view.Nearby?.Count ?? 0, view.Settings.TrackerMode, view.Health, Navigation = Settings.ExperimentalDirections ? nearby.NavigationHealth(DateTimeOffset.UtcNow) : null });
+                var report = SupportReport.Create(view, typeof(Engine).Assembly.GetName().Version?.ToString() ?? "");
+                Storage.Save(Path.Combine(root, "connection-status.json"), JsonSerializer.Deserialize<JsonElement>(report));
             }
             catch (IOException)
             {
@@ -663,27 +704,20 @@ public sealed class Engine : IDisposable
     void SaveSettings(AppSettings next)
     {
         next.Normalize();
-        bool enable = next.ShareAllCharacters && !Settings.ShareAllCharacters;
-        if (enable)
-            Backup();
         Storage.Save(Path.Combine(root, "settings.json"), next);
         Settings = next;
-        if (enable)
-        {
-            var latest = nodes.Where(p => p.Value.Local != null).OrderByDescending(p => p.Value.IdentitySequence).FirstOrDefault();
-            if (latest.Value != null)
-                Bind(latest.Key, latest.Value);
-        }
     }
 
     void LinkDetected(Command cmd)
     {
         var selected = Book.Selected ?? throw new InvalidOperationException("Choose an account profile first.");
-        var detected = nodes.Values.Where(n => n.Local != null).OrderByDescending(n => n.IdentitySequence).FirstOrDefault()?.Local;
-        if (detected == null || !string.Equals(detected.Name, cmd.Name, StringComparison.OrdinalIgnoreCase))
+        var detected = nodes.Values.FirstOrDefault(n => n.Local != null && n.IdentitySequence == identitySequence)?.Local;
+        if (detected == null || cmd.IdentitySequence != identitySequence || !string.Equals(detected.Name, cmd.Name, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The detected character changed. Open Profile again before linking it.");
         if (cmd.Key != null)
             selected = Book.Profiles.SingleOrDefault(p => p.ProfileKey == cmd.Key) ?? throw new InvalidDataException("The chosen account no longer exists.");
+        if (Book.Profiles.Any(p => p != selected && p.Verified(detected)))
+            throw new InvalidOperationException("This character is already linked to another account. Select that account to keep collections separate.");
         string account = selected.IsAccount ? selected.AccountName : (cmd.AccountName ?? "My account").Trim();
         if (string.IsNullOrWhiteSpace(account) || account.Length > 80 || Book.Profiles.Any(p => p != selected && p.Label.Equals(account, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException("Choose a unique account label of up to 80 characters.");
@@ -692,10 +726,12 @@ public sealed class Engine : IDisposable
         candidate.ServerToken = null;
         if (!candidate.Matches(detected.Name))
             candidate.LinkedCharacters.Add(detected.Name);
+        if (!candidate.Verified(detected))
+            candidate.VerifiedCharacters.Add(new(detected.Name, detected.ServerToken));
         candidate.Validate();
         Backup();
         Select(candidate);
-        Trace("Account", detected.Name + " linked to " + candidate.Label);
+        Trace("Account", "Detected character linked to the selected local account");
     }
 
     void Rename(Command cmd)
@@ -757,7 +793,7 @@ public sealed class Engine : IDisposable
         Tracker.Pause();
         Tracker.SelectLocalProfile(b);
         Active = null;
-        var pair = nodes.Where(p => p.Value.Local != null && (b.Matches(p.Value.Local.Name) || Settings.ShareAllCharacters && b.IsAccount) && (b.IsAccount || b.ServerToken == null || p.Value.Local.ServerToken == 0 || p.Value.Local.ServerToken == b.ServerToken)).OrderByDescending(p => p.Value.IdentitySequence).FirstOrDefault();
+        var pair = nodes.Where(p => p.Value.Local != null && b.Accepts(p.Value.Local) && p.Value.IdentitySequence == identitySequence).FirstOrDefault();
         if (pair.Value != null)
             Bind(pair.Key, pair.Value);
     }
@@ -792,6 +828,7 @@ public sealed class Engine : IDisposable
             {
                 AccountName = b.AccountName,
                 LinkedCharacters = new(b.LinkedCharacters),
+                VerifiedCharacters = new(b.VerifiedCharacters),
                 CharacterName = b.CharacterName,
                 RealmLabel = b.RealmLabel,
                 ProfileKey = Guid.NewGuid().ToString("N")[..24]

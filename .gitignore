@@ -26,3 +26,17 @@ test-data*/
 .env.*
 /docs/SECURITY-REVIEW*.md
 /security-reports/
+**/profiles/
+**/backups/
+**/logs/
+**/settings.json
+**/profiles.json
+**/connection-status.json
+**/profiles.json.*
+**/settings.json.*
+**/connection-status.json.*
+**/recovery/
+*.log
+*.dmp
+*.etl
+pet-frames*

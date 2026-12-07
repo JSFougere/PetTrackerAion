@@ -23,7 +23,9 @@ public sealed class CollectionWire
     void Fault(string reason, byte? op = null, byte? family = null, ReadOnlySpan<byte> body = default)
     {
         Faults++;
-        Faulted?.Invoke(new(reason, op, family, Convert.ToHexString(body[..Math.Min(64, body.Length)])));
+        // Malformed bodies are untrusted and may contain identity or chat data.
+        // Retain the decoder category, never an opaque network prefix.
+        Faulted?.Invoke(new(reason, op, family, ""));
     }
 
     public CollectionWire(IEnumerable<int> ids, Action<PetWireFrame>? observeFrame = null)

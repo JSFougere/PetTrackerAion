@@ -23,6 +23,17 @@ Lancer le tracker avant de connecter le personnage dans AION 2. Si le personnage
 est déjà en jeu, revenir à la sélection puis se reconnecter pour synchroniser
 la collection. L'application ne joue pas et n'achète pas à votre place.
 
+Le premier personnage crée sa collection automatiquement. Les personnages déjà
+associés sont reconnus avec leur serveur et sélectionnent leur propre collection.
+Pour un nouveau personnage, utiliser **Settings → Account → Manage accounts** et
+l'associer uniquement à un compte dont vous connaissez l'appartenance. Un autre
+compte de jeu doit conserver sa propre collection. L'ancienne option de partage
+automatique n'associe plus les personnages inconnus.
+
+La compilation `./Build.ps1 -TestBuild` produit un installateur isolé, avec ses
+données et son installation dans `PetTrackerAion-Test`, sans import automatique
+des collections de la V1.
+
 ## Données et installation séparées
 
 - Données : `%LOCALAPPDATA%\PetTrackerAion`.

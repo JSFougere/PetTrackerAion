@@ -16,7 +16,7 @@ public sealed class AccountsWindow : Window
         Content = box;
         var w = this;
         box.Children.Add(Ui.Text("Accounts", 22));
-        box.Children.Add(new TextBlock { Text = "Pets are shared across an account. Choose the account to track, or link your detected alt to its account.", FontSize = 12, Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 16) });
+        box.Children.Add(new TextBlock { Text = "Link only characters you know belong to the same game account. The tracker cannot determine account ownership from a character name or server. Use a separate account for a separate collection.", FontSize = 12, Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 16) });
         var choices = new ComboBox
         {
             ItemsSource = host.View?.Profiles,
@@ -28,9 +28,10 @@ public sealed class AccountsWindow : Window
         characters.TextWrapping = TextWrapping.Wrap;
         box.Children.Add(characters);
         string? detected = host.View?.DetectedCharacter;
+        long? detectedSequence = host.View?.DetectedIdentitySequence;
         var link = Ui.Button("", async () =>
         {
-            if (choices.SelectedItem is LocalProfileBinding target && detected != null && await host.Change(new("link", Key: target.ProfileKey, Name: detected)))
+            if (choices.SelectedItem is LocalProfileBinding target && detected != null && await host.Change(new("link", Key: target.ProfileKey, Name: detected, IdentitySequence: detectedSequence)))
                 w.Close();
         });
         box.Children.Add(link);
@@ -39,7 +40,7 @@ public sealed class AccountsWindow : Window
             var target = choices.SelectedItem as LocalProfileBinding;
             characters.Text = target == null ? "Your first account connects automatically when Aion 2 sends its character record." : "Characters: " + string.Join(", ", new[] { target.CharacterName }.Concat(target.LinkedCharacters).Distinct(StringComparer.OrdinalIgnoreCase));
             link.Content = detected != null && target != null ? "Use " + detected + " with " + target.Label : "Waiting for character detection";
-            link.IsEnabled = detected != null && target != null;
+            link.IsEnabled = detected != null && target != null && detectedSequence != null;
         }
 
         choices.SelectionChanged += (s, e) => ShowTarget();

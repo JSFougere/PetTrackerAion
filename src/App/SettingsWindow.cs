@@ -73,7 +73,7 @@ public sealed class SettingsWindow : Window
             try
             {
                 if (!host.PreviewOnly)
-                    await host.Change(new("link", Key: target.ProfileKey, Name: name));
+                    await host.Change(new("link", Key: target.ProfileKey, Name: name, IdentitySequence: view.DetectedIdentitySequence));
             }
             finally
             {
@@ -251,8 +251,7 @@ public sealed class SettingsWindow : Window
         Expand(overlay, "Rank notifications", notifications);
         var account = Page("Account");
         var collection = Group(account, "Collection");
-        Check(collection, "Share progress across all characters", nameof(AppSettings.ShareAllCharacters));
-        Help(collection, "For characters on the same game account. Turn this off before playing a separate account.");
+        Help(collection, "Known characters reconnect to their linked account automatically. Link each new character in Manage accounts; characters on a separate game account need a separate collection.");
         Actions(collection, Ui.Button("Manage accounts", host.OpenAccounts));
         syncHelp.Margin = new Thickness(0, 10, 0, 0);
         collection.Children.Add(syncHelp);
@@ -736,9 +735,9 @@ public sealed class SettingsWindow : Window
         hotkeyStatus.Text = host.HotkeyError;
         hotkeyStatus.Visibility = host.HotkeyError.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         var target = view?.Profiles.FirstOrDefault(p => p.ProfileKey == view.Selected);
-        bool needsLink = view?.Ready == false && view.DetectedCharacter is { } detected && target != null && !target.Matches(detected);
+        bool needsLink = view?.Ready == false && view.DetectedCharacter != null && target != null;
         linkCharacter.Visibility = needsLink ? Visibility.Visible : Visibility.Collapsed;
-        linkCharacter.IsEnabled = needsLink;
+        linkCharacter.IsEnabled = needsLink && view?.DetectedIdentitySequence != null;
         linkCharacter.Content = needsLink ? (view!.Profiles.Count == 1 ? "Use " + view.DetectedCharacter + " with " + target!.Label : "Choose account for " + view.DetectedCharacter) : "Link character";
         npcap!.Visibility = view?.Devices == 0 ? Visibility.Visible : Visibility.Collapsed;
         var h = view?.Health;

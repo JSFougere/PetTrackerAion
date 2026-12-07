@@ -1,4 +1,4 @@
-param([string]$Dotnet, [string]$Feed, [string]$UpdatePublisherFile)
+param([string]$Dotnet, [string]$Feed, [string]$UpdatePublisherFile, [switch]$TestBuild)
 $ErrorActionPreference = 'Stop'
 $productRoot = $PSScriptRoot
 if (!$env:NUGET_PACKAGES) {
@@ -13,8 +13,11 @@ $buildRoot = Join-Path $productRoot 'build'
 $runtime = Join-Path $buildRoot ('runtime-' + [guid]::NewGuid().ToString('N'))
 $worker = Join-Path $buildRoot ('capture-' + [guid]::NewGuid().ToString('N'))
 $release = Join-Path $productRoot 'release'
-$setupOutput = Join-Path $release "PetTrackerAion-$version-Setup.exe"
-$portableOutput = Join-Path $release "PetTrackerAion-$version-win-x64.zip"
+$packageName = if ($TestBuild) { 'PetTrackerAion-Test' } else { 'PetTrackerAion' }
+$setupOutput = Join-Path $release "$packageName-$version-Setup.exe"
+$portableOutput = Join-Path $release "$packageName-$version-win-x64.zip"
+[string[]]$buildArgs = @()
+if ($TestBuild) { $buildArgs += '-p:PetTrackerTestBuild=true' }
 New-Item -ItemType Directory -Force $buildRoot, $release | Out-Null
 $restoreArgs = @(); if ($Feed) { $restoreArgs = @('--source', $Feed) }
 $publisherArgs = @('-p:UpdatePublisherFile=')
@@ -28,9 +31,9 @@ if ($UpdatePublisherFile) {
     if ($LASTEXITCODE -ne 0) { throw 'Publisher configuration must validate before embedding' }
     $publisherArgs = @("-p:UpdatePublisherFile=$UpdatePublisherFile")
 }
-& $Dotnet publish (Join-Path $productRoot 'src/App/App.csproj') -c Release -r win-x64 --self-contained true -o $runtime @restoreArgs @publisherArgs --nologo -v quiet -p:UseSharedCompilation=false -m:1
+& $Dotnet publish (Join-Path $productRoot 'src/App/App.csproj') -c Release -r win-x64 --self-contained true -o $runtime @restoreArgs @publisherArgs @buildArgs --nologo -v quiet -p:UseSharedCompilation=false -m:1
 if ($LASTEXITCODE -ne 0) { throw 'Application build failed' }
-& $Dotnet publish (Join-Path $productRoot 'src/Worker/Worker.csproj') -c Release -r win-x64 --self-contained true -o $worker @restoreArgs --nologo -v quiet -p:UseSharedCompilation=false -m:1
+& $Dotnet publish (Join-Path $productRoot 'src/Worker/Worker.csproj') -c Release -r win-x64 --self-contained true -o $worker @restoreArgs @buildArgs --nologo -v quiet -p:UseSharedCompilation=false -m:1
 if ($LASTEXITCODE -ne 0) { throw 'Capture build failed' }
 foreach ($file in Get-ChildItem -LiteralPath $worker -File) {
     $target = Join-Path $runtime $file.Name; if (Test-Path -LiteralPath $target) {
@@ -44,6 +47,10 @@ foreach ($file in Get-ChildItem -LiteralPath $worker -File) {
 }
 foreach ($name in @('LICENSE', 'NOTICE')) { Copy-Item -LiteralPath (Join-Path $productRoot $name) -Destination (Join-Path $runtime $name) }
 Copy-Item -LiteralPath (Join-Path $productRoot 'docs/INSTALL.txt') -Destination (Join-Path $runtime 'Player Guide.txt')
+if ($TestBuild) {
+    $guide = (Get-Content -LiteralPath (Join-Path $runtime 'Player Guide.txt') -Raw).Replace('PetTrackerAion', 'PetTrackerAion-Test').Replace('PetTracker Aion', 'PetTracker Aion Test')
+    [IO.File]::WriteAllText((Join-Path $runtime 'Player Guide.txt'), "TEST BUILD - separate installation and data; no automatic import from V1.`r`n`r`n" + $guide)
+}
 Copy-Item -LiteralPath (Join-Path $productRoot 'THIRD-PARTY-NOTICES.txt') -Destination (Join-Path $runtime 'Third Party Notices.txt')
 Copy-Item -LiteralPath (Join-Path $productRoot 'licenses') -Destination (Join-Path $runtime 'licenses') -Recurse
 $entries = Get-ChildItem -LiteralPath $runtime -File -Recurse
@@ -53,11 +60,11 @@ $hashes = [ordered]@{}; foreach ($file in $entries) { $hashes[[IO.Path]::GetRela
 $payload = Join-Path $buildRoot 'payload.zip'; if (Test-Path -LiteralPath $payload) { Remove-Item -LiteralPath $payload }
 [IO.Compression.ZipFile]::CreateFromDirectory($runtime, $payload, [IO.Compression.CompressionLevel]::Optimal, $false)
 [IO.File]::WriteAllText((Join-Path $buildRoot 'payload.sha256'), (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash)
-& $Dotnet publish (Join-Path $productRoot 'src/Setup/Setup.csproj') -c Release -r win-x64 --self-contained true -o (Join-Path $buildRoot 'setup') @restoreArgs --nologo -v quiet -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:UseSharedCompilation=false -m:1
+& $Dotnet publish (Join-Path $productRoot 'src/Setup/Setup.csproj') -c Release -r win-x64 --self-contained true -o (Join-Path $buildRoot 'setup') @restoreArgs @buildArgs --nologo -v quiet -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:UseSharedCompilation=false -m:1
 if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
 if (-not $UpdatePublisherFile) { Copy-Item -LiteralPath (Join-Path $buildRoot 'setup/PetTrackerSetup.exe') -Destination $setupOutput -Force }
 Copy-Item -LiteralPath $payload -Destination $portableOutput -Force
-Copy-Item -LiteralPath (Join-Path $productRoot 'docs/INSTALL.txt') -Destination (Join-Path $release 'Player Guide.txt') -Force
+Copy-Item -LiteralPath (Join-Path $runtime 'Player Guide.txt') -Destination (Join-Path $release 'Player Guide.txt') -Force
 $result = [ordered]@{Version = $version; RuntimeVersion = $runtimeVersion; Files = $hashes.Count; Portraits = (Get-ChildItem -LiteralPath (Join-Path $runtime 'portraits') -File).Count; AionFlexRequired = $false; SignInRequired = $false; SelfContained = $true; InstallerSigned = $false; NpcapBundled = $false; UpdateUiIntegrated = $true; PublisherConfigured = [bool]$UpdatePublisherFile; Runtime = $runtime; Setup = if ($UpdatePublisherFile) { $null } else { $setupOutput }; Portable = $portableOutput; SetupSHA256 = if ($UpdatePublisherFile) { $null }else { (Get-FileHash -LiteralPath $setupOutput).Hash }; PortableSHA256 = (Get-FileHash -LiteralPath $portableOutput).Hash }
 [IO.File]::WriteAllText((Join-Path $productRoot 'package-verification.json'), (ConvertTo-Json -InputObject $result -Depth 3))
 $result

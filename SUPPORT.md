@@ -52,9 +52,14 @@ When a recommended pet receives souls, its merchant row shows the updated total 
 
 ## Playing alts
 
-For characters on one game account, enable **Settings → Account → Share progress across all characters**. New alts will use the selected collection.
+Your first character creates a local collection automatically. Previously verified
+character/server pairs select their own collection when they reconnect. For a new
+alt, use **Settings → Account → Manage accounts** and link it only to the game
+account you know it belongs to. Use **Add another account** for a separate account.
 
-Before switching to a separate game account, turn sharing off and use **Manage accounts** to keep its collection separate.
+Names and server tokens do not prove account ownership. The old sharing preference
+no longer grants membership to unknown characters. A same-name character on an
+unverified server needs an explicit association. Collections already saved are kept.
 
 ## Pinned pets and settings
 
@@ -88,7 +93,10 @@ If Restart to update says **Could not safely close capture**, an older version m
 
 The tracker processes captured game traffic locally. It saves collection progress, preferences, backups, and diagnostics on your PC. Installed copies normally use `%LocalAppData%\PetTracker`; a custom portable launch can use another folder.
 
-Local diagnostics can contain character information. The shareable support report excludes account names, character names, and packet samples. The app doesn't automatically upload collections or support reports.
+Current connection diagnostics and shareable support reports exclude account names,
+character names, file paths and network bytes. Activity checks keep message types,
+lengths and parser outcomes only. Old diagnostic files, collections and backups can
+still contain personal data; do not upload them. Nothing is uploaded automatically.
 
 Update checks and downloads contact GitHub. Built-in maps work offline; opening an external map or support link connects to that website under its own privacy policy. Pet Tracker doesn't require a website account or your game password.
 

@@ -71,6 +71,21 @@ byte[] Identity(string name, int token = 0)
     return Frame(0x33, 0x36, s.ToArray());
 }
 
+// Explicit synthetic account membership for ledger regression scenarios. These
+// tests exercise already-linked alts; unknown-character consent is tested apart.
+void SeedLinked(Engine engine, params (string Name, int Token)[] characters)
+{
+    var selected = engine.Book.Selected!;
+    foreach (var character in characters)
+    {
+        if (!selected.Matches(character.Name))
+            selected.LinkedCharacters.Add(character.Name);
+        selected.VerifiedCharacters.Add(new(character.Name, character.Token));
+    }
+    selected.Validate();
+}
+Command Link(Engine engine, string name, string? accountName = null) => new("link", Name: name, AccountName: accountName, IdentitySequence: engine.View(true, 1, 0, 0, 0, true).DetectedIdentitySequence);
+
 byte[] Snapshot(Dictionary<int, int> ranks, Dictionary<int, int> counters)
 {
     using var s = new MemoryStream();
@@ -477,6 +492,7 @@ using (var pending = new Engine(Path.Combine(root, "pending-unlock-alt")))
 {
     pending.Execute(new("patch", Patch: SettingsPatch.Fields((nameof(AppSettings.ShareAllCharacters), true))));
     pending.Feed("game", Identity("PendingTester"));
+    SeedLinked(pending, ("LinkedAlt", 5999));
     pending.Feed("game", Snapshot(new(), new()
     {
         [1007] = 4
@@ -639,6 +655,7 @@ foreach (bool spendFirst in new[] { false, true })
     using (var transition = new Engine(Path.Combine(root, "alt-promotion-" + spendFirst)))
     {
         transition.Execute(new("create", Name: "Zero", AccountName: "My account"));
+        SeedLinked(transition, ("Rave", 0), ("Encore", 0), ("Lux", 0));
         transition.Execute(new("patch", Patch: SettingsPatch.Fields((nameof(AppSettings.ShareAllCharacters), true))));
         transition.Feed("game", Identity("Zero"));
         transition.Feed("game", Snapshot(new(), new()
@@ -673,6 +690,7 @@ foreach (bool spendFirst in new[] { false, true })
 using (var repeatedPriorRank = new Engine(Path.Combine(root, "repeated-rank-during-promotion")))
 {
     repeatedPriorRank.Execute(new("create", Name: "Zero", AccountName: "My account"));
+    SeedLinked(repeatedPriorRank, ("Rave", 0), ("Encore", 0));
     repeatedPriorRank.Execute(new("patch", Patch: SettingsPatch.Fields((nameof(AppSettings.ShareAllCharacters), true))));
     repeatedPriorRank.Feed("game", Identity("Zero"));
     repeatedPriorRank.Feed("game", Snapshot(new()
@@ -697,6 +715,7 @@ using (var repeatedPriorRank = new Engine(Path.Combine(root, "repeated-rank-duri
 using (var interruptedPromotion = new Engine(Path.Combine(root, "interrupted-alt-promotion")))
 {
     interruptedPromotion.Execute(new("create", Name: "Zero", AccountName: "My account"));
+    SeedLinked(interruptedPromotion, ("Rave", 0));
     interruptedPromotion.Execute(new("patch", Patch: SettingsPatch.Fields((nameof(AppSettings.ShareAllCharacters), true))));
     interruptedPromotion.Feed("game", Identity("Zero"));
     interruptedPromotion.Feed("game", Snapshot(new(), new()
@@ -713,6 +732,7 @@ using (var interruptedPromotion = new Engine(Path.Combine(root, "interrupted-alt
 using (var sameConnection = new Engine(Path.Combine(root, "same-connection-alt")))
 {
     sameConnection.Execute(new("create", Name: "Zero", AccountName: "My account"));
+    SeedLinked(sameConnection, ("Rave", 5002), ("Encore", 5003), ("Lux", 5004));
     sameConnection.Execute(new("patch", Patch: SettingsPatch.Fields((nameof(AppSettings.ShareAllCharacters), true))));
     sameConnection.Feed("game", Identity("Zero", 5001));
     sameConnection.Feed("game", Snapshot(new()
@@ -773,9 +793,11 @@ using (var automatic = new Engine(automaticRoot))
         [1066] = 7
     }));
     automatic.Execute(new("patch", Patch: SettingsPatch.Fields((nameof(AppSettings.ShareAllCharacters), true))));
-    Check(automatic.Tracker.Ready && automatic.Tracker.CharacterName == "Rave" && automatic.Tracker.Profile.Pets[1066].CurrentSouls == 7, "Enabling single-account sharing binds the already detected alt and its own snapshot");
-    Check(automatic.Book.Profiles.Count == 1 && automatic.Book.SelectedProfileKey == automaticKey && automatic.Book.Selected!.Matches("Rave"), "Automatic alt shares one persistent collection without creating another profile");
-    Check(Directory.GetDirectories(Path.Combine(automaticRoot, "backups")).Length == 1, "Enabling shared-character mode backs up previous account state");
+    Check(!automatic.Tracker.Ready && !automatic.Book.Selected!.Matches("Rave"), "Legacy sharing preference cannot grant membership to an unknown character");
+    automatic.Execute(Link(automatic, "Rave"));
+    Check(automatic.Tracker.Ready && automatic.Tracker.CharacterName == "Rave" && automatic.Tracker.Profile.Pets[1066].CurrentSouls == 7, "Explicitly linking the detected alt imports that flow's own snapshot");
+    Check(automatic.Book.Profiles.Count == 1 && automatic.Book.SelectedProfileKey == automaticKey && automatic.Book.Selected!.Matches("Rave"), "Explicit linking shares one persistent collection without creating another profile");
+    Check(Directory.GetDirectories(Path.Combine(automaticRoot, "backups")).Length == 1, "Explicit account linking backs up previous account state");
     automatic.Feed("zero", Snapshot(new()
     {
         [1066] = 1
@@ -793,7 +815,9 @@ using (var automatic = new Engine(automaticRoot))
     }));
     Check(automatic.Tracker.CharacterName == "Rave", "Sharing never infers character identity from a collection alone");
     automatic.Feed("encore", Identity("Encore", 5999));
-    Check(automatic.Tracker.Ready && automatic.Tracker.CharacterName == "Encore" && automatic.Tracker.Profile.Pets[1066].CurrentSouls == 9, "Previously unknown alt automatically uses fresh server collection across server tokens");
+    Check(!automatic.Tracker.Ready, "Unknown alt cannot automatically overwrite a shared collection");
+    automatic.Execute(Link(automatic, "Encore"));
+    Check(automatic.Tracker.Ready && automatic.Tracker.CharacterName == "Encore" && automatic.Tracker.Profile.Pets[1066].CurrentSouls == 9, "Explicitly linked alt uses its own fresh server collection");
     automatic.Feed("encore", Points(0xd, (1066, 1)));
     Check(automatic.Tracker.Profile.Pets[1066].CurrentSouls == 10, "New alt soul reward updates the shared collection");
     automatic.Gap("encore", true);
@@ -822,6 +846,8 @@ using (var automatic = new Engine(automaticRoot))
 {
     Check(automatic.Settings.ShareAllCharacters && automatic.Book.SelectedProfileKey == automaticKey && !automatic.Tracker.Ready, "Sharing preference persists but saved data never invents a live identity");
     automatic.Feed("lux", Identity("Lux"));
+    Check(!automatic.Tracker.Ready, "Restart cannot authorize an unknown character from a saved sharing preference");
+    automatic.Execute(Link(automatic, "Lux"));
     automatic.Feed("lux", Snapshot(new()
     {
         [1066] = 1
@@ -829,7 +855,7 @@ using (var automatic = new Engine(automaticRoot))
     {
         [1066] = 21
     }));
-    Check(automatic.Tracker.Ready && automatic.Tracker.CharacterName == "Lux" && automatic.Book.Profiles.Count == 1, "A new character connects automatically after tracker restart");
+    Check(automatic.Tracker.Ready && automatic.Tracker.CharacterName == "Lux" && automatic.Book.Profiles.Count == 1, "A newly linked character connects after tracker restart");
 }
 string accountRoot = Path.Combine(root, "shared-account");
 string sharedKey;
@@ -837,6 +863,8 @@ foreach (bool shareAll in new[] { false, true })
     using (var lateAccount = new Engine(Path.Combine(root, "late-account-snapshot-" + shareAll)))
     {
         lateAccount.Execute(new("create", Name: "Zero", AccountName: "My account"));
+        if (shareAll)
+            SeedLinked(lateAccount, ("Encore", 0));
         lateAccount.Execute(new("patch", Patch: SettingsPatch.Fields((nameof(AppSettings.ShareAllCharacters), shareAll))));
         lateAccount.Feed("old", Identity("Zero"));
         lateAccount.Feed("old", Snapshot(new()
@@ -855,7 +883,7 @@ foreach (bool shareAll in new[] { false, true })
             [1066] = 7
         }));
         if (!shareAll)
-            lateAccount.Execute(new("link", Name: "Encore", AccountName: "My account"));
+            lateAccount.Execute(Link(lateAccount, "Encore", "My account"));
         lateAccount.Feed("old", Snapshot(new()
         {
             [1066] = 1
@@ -910,13 +938,15 @@ using (var account = new Engine(accountRoot))
     {
         [1066] = 7
     }));
-    account.Execute(new("link", Name: "Encore", AccountName: "My account"));
+    account.Execute(Link(account, "Encore", "My account"));
     Check(account.Book.Profiles.Count == 1 && account.Book.SelectedProfileKey == sharedKey, "Linking an alt preserves one collection and its original storage key");
     Check(account.Tracker.Ready && account.Tracker.CharacterName == "Encore" && account.Tracker.Profile.Pets[1066].CurrentSouls == 7 && account.Tracker.Profile.AccountKey == sharedKey, "Account collection imports the linked alt's authoritative snapshot");
     Check(account.Book.Selected!.ServerToken == null && account.Book.Selected.IsAccount, "Legacy server token is not mistaken for an account identifier");
 
     account.Feed("encore", Points(0xd, (1066, 1)));
     account.Feed("zero-new-server", Identity("Zero", 5999));
+    Check(!account.Tracker.Ready, "Same-name character on an unverified server cannot inherit account membership");
+    account.Execute(Link(account, "Zero"));
     Check(account.Tracker.Ready && account.Tracker.Profile.Pets[1066].CurrentSouls == 8 && account.Tracker.Profile.Pets[1066].ProgressNeedsSync, "Linked character switches retain account progress but need that connection's baseline");
     account.Feed("zero-new-server", Snapshot(new()
     {
@@ -940,7 +970,7 @@ using (var account = new Engine(accountRoot))
     bool staleLink = false;
     try
     {
-        account.Execute(new("link", Name: "Encore"));
+        account.Execute(Link(account, "Encore"));
     }
     catch (InvalidOperationException)
     {
@@ -1002,13 +1032,13 @@ using (var recovered = new Engine(Path.Combine(root, "ordered-recovery")))
     }).Concat(Points(0xd, (999999, 1))).ToArray());
     Check(recovered.Tracker.Profile.Pets[1086].ProgressNeedsSync, "A fault after a snapshot still invalidates its balance");
     recovered.Feed("game", Points(0xd, (1086, 2)));
-    Check(recovered.Tracker.Profile.Pets[1086].CurrentSouls == 55 && recovered.Tracker.LastPointObservation?.Value == 2, "Unreliable rewards remain observable without changing frozen balances");
+    Check(recovered.Tracker.Profile.Pets[1086].CurrentSouls == 51 && recovered.Tracker.LastPointObservation?.Value == 2, "A fault discards an unconfirmed replacement snapshot while later rewards remain observable");
     Check(recovered.Tracker.RecentActivities.Any(p => p.PetId == 1086), "Recent pet rewards remain visible during collection sync recovery");
 
     recovered.WriteHealth(true, 1, 100, 0, 1, true);
     using var healthDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "ordered-recovery", "connection-status.json")));
-    Check(healthDoc.RootElement.GetProperty("Health").GetProperty("DecoderFaults").GetInt64() == 2 && healthDoc.RootElement.GetProperty("Health").GetProperty("LastFault").GetProperty("Reason").GetString() == "Unsupported soul batch entry", "Persistent diagnostics identify the actual decoder failure");
-    Check(healthDoc.RootElement.GetProperty("Character").GetString() == "Encore" && healthDoc.RootElement.GetProperty("RecentPets").GetInt32() > 0, "Diagnostics distinguish character binding from absent activity");
+    Check(healthDoc.RootElement.GetProperty("Counters").GetProperty("DecoderFaults").GetInt64() == 2 && healthDoc.RootElement.GetProperty("LastDecoderFailure").GetString() == "Unsupported soul batch entry", "Persistent diagnostics identify the safe decoder category");
+    Check(healthDoc.RootElement.GetProperty("CharacterDetected").GetBoolean() && !healthDoc.RootElement.TryGetProperty("Character", out _) && healthDoc.RootElement.GetProperty("RecentPets").GetInt32() > 0, "Diagnostics distinguish binding from absent activity without a character name");
 }
 
 string recoveryRoot = Path.Combine(root, "automatic-recovery");
@@ -1135,7 +1165,7 @@ protocol.Observe(0x33, 0x36, Encoding.UTF8.GetBytes("Private character record"),
 protocol.Observe(1, 0x99, Encoding.UTF8.GetBytes("Private chat"), "Chat", checkTime);
 Check(protocol.View().Samples.Count == 0, "Activity check excludes character records and unrelated chat lanes");
 protocol.Observe(4, 0x38, new byte[400], "Unsupported hit header", checkTime.AddSeconds(1));
-Check(protocol.View().Samples.Single().Prefix.Length == 384, "Numeric frame samples have a fixed byte bound");
+Check(protocol.View().Samples.Single().Prefix.Length == 0 && protocol.View().Samples.Single().Length == 400, "Activity checks retain lengths without opaque network bytes");
 protocol.Observe(4, 0x38, new byte[] { 3 }, "Late hit", checkTime.AddSeconds(90));
 Check(protocol.View().Samples.Count == 1, "Activity sampling stops after 90 seconds");
 for (int i = 0; i < 200; i++) protocol.Observe(4, 0x38, new byte[] { 4 }, "Hit", checkTime.AddSeconds(2));
@@ -1296,6 +1326,7 @@ using (var snapshotSave = new Engine(Path.Combine(root, "snapshot-save-failure")
         [1066] = 7
     }));
     snapshotSave.Flush();
+    snapshotSave.Feed("game", Identity("Encore"));
     string saved = Path.Combine(root, "snapshot-save-failure", "profiles", snapshotSave.Book.SelectedProfileKey + ".json");
     using (var locked = File.Open(saved, FileMode.Open, FileAccess.Read, FileShare.Read))
     {
@@ -1427,4 +1458,5 @@ RecoveryIdentityChecks.Run(root, Check);
 GameConnectionChecks.Run(Check);
 TcpConnectionTableChecks.Run(Check);
 PetPinChecks.Run(Check, root);
+UniversalCharacterChecks.Run(Check, root);
 Console.WriteLine($"PASS including finder: {checks} core checks");

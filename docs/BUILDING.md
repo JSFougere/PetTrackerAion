@@ -16,6 +16,14 @@ $env:NUGET_PACKAGES = Join-Path $env:USERPROFILE '.nuget/packages'
 ./Build.ps1
 ```
 
+For an isolated test installer and portable package, use `./Build.ps1 -TestBuild`.
+This compiles a separate product identity: `PetTrackerAion-Test` for data,
+installation and uninstall registration, and `PetTracker Aion Test` for shortcuts.
+It does not import normal V1 data automatically. The installer remains unsigned,
+Npcap remains a separate requirement, and no release is published by this command.
+Regression tests for this identity can be run with
+`dotnet run --project tests/Tests.csproj -c Release -p:PetTrackerTestBuild=true -- test-results/test-build`.
+
 `Test.ps1` runs the core, WPF and updater suites sequentially with isolated data
 under `test-results`. It does not launch the capture worker or touch your installed
 collection. The UI suite renders fixtures offscreen; it is not a live game test.

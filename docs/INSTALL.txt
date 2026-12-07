@@ -136,20 +136,21 @@ Rank increase pending; this remains under investigation. Relogging is a workarou
 Hover a pet row to see souls remaining when its current progress is known.
 
 ACCOUNTS
-Pets are account-wide. If you use one game account, enable Settings > Account >
-Account > Share progress across all characters to connect new alts automatically
-with your selected collection. Start the tracker before logging in. Turn sharing
-off before using a different game account. Existing profiles are preserved and a
-backup is made when enabling sharing.
+Pets are account-wide. Your first detected character creates a collection.
+Known character/server pairs reconnect to their linked collection automatically.
+For each new alt, open Settings > Account > Manage accounts and link it only to
+the game account you know it belongs to. Use Add another account for a separate
+game account. The old sharing preference cannot grant unknown characters access.
+Existing profiles are preserved; an explicit link creates a backup.
 
 For multiple game accounts, use Manage accounts to choose the correct collection
 and link the detected character. Account assignment is local because no stable
-game-account field has been verified. Do not create a separate collection for
-every alt.
+game-account field has been verified. Link only confirmed alts; the tracker
+cannot infer game-account ownership.
 
 YOUR DATA
 Pet progress and preferences save automatically. Updates keep
-them separately from program files under %LocalAppData%\PetTracker. Background
+them separately from program files under %LocalAppData%\PetTrackerAion. Background
 backups and automatic recovery handle missing or damaged local data; restored
 points remain last-known until the game confirms current values. No manual
 collection import, export, backup or restore is needed. Share the clean installer

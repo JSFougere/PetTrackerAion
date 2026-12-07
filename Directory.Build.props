@@ -10,5 +10,6 @@
     <RuntimeFrameworkVersion>10.0.12</RuntimeFrameworkVersion>
     <NuGetAudit>true</NuGetAudit>
     <NuGetAuditMode>all</NuGetAuditMode>
+    <DefineConstants Condition="'$(PetTrackerTestBuild)' == 'true'">$(DefineConstants);PETTRACKER_TEST</DefineConstants>
   </PropertyGroup>
 </Project>

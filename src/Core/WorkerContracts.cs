@@ -3,6 +3,7 @@ using System.Text.Json;
 namespace PetTracker;
 
 public sealed record DiagnosticEvent(DateTimeOffset Time, string Kind, string Message);
+public sealed record IdentityDiagnostics(long Candidates, long Decoded, long InvalidHeader, long UnsupportedMarker, long InvalidNameLength, long InvalidName, long BindingRejected);
 public sealed record ConnectionDiagnostics(
     long Payloads,
     long Frames,
@@ -17,7 +18,8 @@ public sealed record ConnectionDiagnostics(
     ProtocolActivityView? Activity = null,
     long ActiveInterruptions = 0,
     long BackgroundInterruptions = 0,
-    long RetiredFlows = 0);
+    long RetiredFlows = 0,
+    IdentityDiagnostics? Identity = null);
 public sealed record CaptureAdapterOption(string Id, string Label);
 public record WorkerView(
     int Protocol,
@@ -44,7 +46,8 @@ public record WorkerView(
     IReadOnlyList<CaptureAdapterOption>? Adapters = null,
     IReadOnlyList<MarketStock>? Market = null,
     bool CollectionSynced = false,
-    FarmingSessionView? Farming = null);
+    FarmingSessionView? Farming = null,
+    long? DetectedIdentitySequence = null);
 public record Command(
     string Action,
     string? Key = null,
@@ -57,4 +60,5 @@ public record Command(
     string? AccountName = null,
     Dictionary<string, JsonElement>? Patch = null,
     int? PetId = null,
-    int? TargetRank = null);
+    int? TargetRank = null,
+    long? IdentitySequence = null);

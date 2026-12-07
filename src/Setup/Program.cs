@@ -210,7 +210,7 @@ public static class Program
         app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/PetTrackerSetup;component/NativeTheme.xaml", UriKind.Relative) });
         var w = new Window
         {
-            Title = "PetTracker Aion 1.0 — Installation",
+            Title = ProductIdentity.DisplayName + " 1.0 — Installation",
             Width = 520,
             Height = 470,
             ResizeMode = ResizeMode.NoResize,
