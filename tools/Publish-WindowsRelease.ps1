@@ -47,17 +47,38 @@ if ($env:GITHUB_REPOSITORY -ne 'JSFougere/PetTrackerAion' -or $env:GITHUB_REF -n
 $head = (& git -C $root rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or $head -ne $env:GITHUB_SHA) { throw 'Publishing commit does not match the checked-out source.' }
 $tag = 'v' + $Version
-$existingJson = & gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" 2>$null
-if ($LASTEXITCODE -eq 0) {
-    $existing = $existingJson | ConvertFrom-Json
-    if (!$existing.draft -or $existing.target_commitish -ne $head) { throw 'Refusing to overwrite an existing published release or a different draft.' }
+function Find-Release {
+    # GitHub's tag endpoint does not expose an unpublished draft. Read the
+    # authenticated collection and use its numeric release ID for verification.
+    $listJson = & gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect existing releases.' }
+    $found = @($listJson | ConvertFrom-Json | Where-Object tag_name -EQ $tag)
+    if ($found.Count -gt 1) { throw 'Ambiguous release tag.' }
+    if ($found.Count -eq 1) { return $found[0] }
+}
+$existing = Find-Release
+if ($null -ne $existing) {
+    if (!$existing.draft) { throw 'Refusing to overwrite an existing published release.' }
+    if ($existing.target_commitish -ne $head) {
+        $tagJson = & gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$tag" 2>$null
+        if ($LASTEXITCODE -eq 0) { throw 'Refusing to move an existing Git tag.' }
+        $comparisonJson = & gh api "repos/$env:GITHUB_REPOSITORY/compare/$($existing.target_commitish)...$head"
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot verify the draft source ancestry.' }
+        $comparison = $comparisonJson | ConvertFrom-Json
+        if ($comparison.status -notin @('ahead', 'identical')) { throw 'Draft source is not an ancestor of this build.' }
+        & gh api "repos/$env:GITHUB_REPOSITORY/releases/$($existing.id)" --method PATCH -f "target_commitish=$head" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot update the unpublished draft target.' }
+    }
 } else {
     & gh release create $tag --repo $env:GITHUB_REPOSITORY --target $head --title "PetTracker Aion v$Version" --notes-file (Join-Path $root "docs/RELEASE-$Version.md") --draft
     if ($LASTEXITCODE -ne 0) { throw 'Draft release creation failed.' }
+    $existing = Find-Release
 }
+if ($null -eq $existing -or !$existing.draft) { throw 'Release draft not found.' }
+$releaseId = $existing.id
 & gh release upload $tag @files --repo $env:GITHUB_REPOSITORY --clobber
 if ($LASTEXITCODE -ne 0) { throw 'Release asset upload failed.' }
-$json = & gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag"
+$json = & gh api "repos/$env:GITHUB_REPOSITORY/releases/$releaseId"
 if ($LASTEXITCODE -ne 0) { throw 'Cannot verify the uploaded assets.' }
 $remote = $json | ConvertFrom-Json
 if (!$remote.draft -or $remote.target_commitish -ne $head -or $remote.assets.Count -ne $files.Count) { throw 'Unexpected draft release contents.' }
