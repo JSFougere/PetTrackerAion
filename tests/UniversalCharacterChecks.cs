@@ -148,5 +148,40 @@ static class UniversalCharacterChecks
             var old = JsonSerializer.Deserialize<Profile>(File.ReadAllText(Path.Combine(root, "synthetic-cross-account-same-stream", "profiles", oldKey + ".json")))!;
             check(old.Pets[1007].CurrentSouls == 8, "Disk evidence preserves the previous account's original balance");
         }
+
+        foreach (bool reuseFlow in new[] { true, false })
+        using (var pendingLink = new Engine(Path.Combine(root, "synthetic-unlinked-flow-pressure-" + reuseFlow)))
+        {
+            string awaitingFlow = reuseFlow ? "primary" : "unlinked";
+            string? protectedFlow = null;
+            pendingLink.Protect = (flow, _, _) => protectedFlow = flow;
+            pendingLink.Feed("primary", Identity(1, "SyntheticPrimary", 42000));
+            pendingLink.Feed("primary", Snapshot(8));
+            pendingLink.Feed(awaitingFlow, Identity(2, "SyntheticUnlinked", 42000));
+            long? observation = pendingLink.View(true, 1, 0, 0, 0, true).DetectedIdentitySequence;
+            check(!pendingLink.Tracker.Ready && observation != null, "An unknown character is decoded and waits for explicit account membership");
+            for (int i = 0; i < 24; i++)
+                pendingLink.Feed("background-" + i, Frame(1, 0x99, Array.Empty<byte>()));
+            var pendingView = pendingLink.View(true, 1, 0, 0, 0, true);
+            check(pendingView.DetectedCharacter == "SyntheticUnlinked" && pendingView.DetectedIdentitySequence == observation,
+                "Other game connections cannot evict the newest identity while it awaits an explicit account link");
+            check(protectedFlow == awaitingFlow, "Capture protects the decoded identity flow even before account association");
+            pendingLink.RetireFlow(awaitingFlow);
+            check(pendingLink.View(true, 1, 0, 0, 0, true).DetectedIdentitySequence == observation,
+                "Idle flow retirement cannot discard the current decoded identity awaiting a link");
+            if (!reuseFlow)
+            {
+                pendingLink.Feed("primary", Frame(1, 0x99, Array.Empty<byte>()));
+                check(protectedFlow == awaitingFlow, "An older character's traffic cannot steal capture protection from the newest unlinked identity");
+            }
+            pendingLink.Execute(new("link", Name: "SyntheticUnlinked", IdentitySequence: observation));
+            pendingLink.Feed(awaitingFlow, Snapshot(11));
+            check(pendingLink.Tracker.Ready && pendingLink.Tracker.Profile.Pets[1007].CurrentSouls == 11,
+                "The preserved identity can be explicitly linked after unrelated connection churn");
+            pendingLink.Gap(awaitingFlow, true);
+            pendingLink.RetireFlow(awaitingFlow);
+            check(pendingLink.View(true, 1, 0, 0, 0, true).DetectedCharacter == null,
+                "A real connection restart still discards the retained identity and cannot revive an older one");
+        }
     }
 }

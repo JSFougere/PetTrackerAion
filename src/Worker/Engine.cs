@@ -91,7 +91,10 @@ public sealed class Engine : IDisposable
             {
                 if (nodes.Count >= 8)
                 {
-                    string? old = nodes.Keys.FirstOrDefault(k => k != Active);
+                    // A decoded character can be waiting for explicit membership.
+                    // It is still the newest identity, even with no writable profile.
+                    string? old = nodes.FirstOrDefault(p => p.Key != Active &&
+                        (p.Value.Local == null || p.Value.IdentitySequence != identitySequence)).Key;
                     if (old != null)
                         nodes.Remove(old);
                 }
@@ -110,7 +113,7 @@ public sealed class Engine : IDisposable
             }
 
             node.Wire.Feed(bytes);
-            if (Active == flow)
+            if (Active == flow || node.Local != null && node.IdentitySequence == identitySequence)
                 Protect?.Invoke(flow, source, destination);
         }
     }
@@ -472,7 +475,8 @@ public sealed class Engine : IDisposable
     {
         lock (Gate)
         {
-            if (flow == Active)
+            if (flow == Active || nodes.TryGetValue(flow, out var current) &&
+                current.Local != null && current.IdentitySequence == identitySequence)
                 return;
             nodes.Remove(flow);
             retiredFlows++;
