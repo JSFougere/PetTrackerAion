@@ -6,12 +6,14 @@ des noms français/anglais et un overlay redimensionnable.
 
 ## Installer et utiliser
 
-Les fichiers suivants sont générés localement par `Build.ps1` ; cette préparation
-ne les publie pas automatiquement dans les releases GitHub :
+Version publique **1.0.1** : [télécharger l'installateur Windows x64](https://github.com/JSFougere/PetTrackerAion/releases/download/v1.0.1/PetTrackerAion-1.0.1-Setup.exe)
+ou consulter [les fichiers et notes de version](https://github.com/JSFougere/PetTrackerAion/releases/tag/v1.0.1).
 
-- `release/PetTrackerAion-1.0.0-Setup.exe` : installateur Windows x64 autonome.
-- `release/PetTrackerAion-1.0.0-win-x64.zip` : version portable.
-- Un paquet de sources correspondantes accompagne la livraison locale.
+`Build.ps1` génère aussi ces fichiers localement, sans les publier :
+
+- `release/PetTrackerAion-1.0.1-Setup.exe` : installateur Windows x64 autonome.
+- `release/PetTrackerAion-1.0.1-win-x64.zip` : version portable.
+- Les sources correspondantes et les empreintes SHA-256 accompagnent la release.
 
 Quitter les autres copies depuis leur icône près de l'horloge avant de démarrer.
 Après installation, utiliser le raccourci **PetTracker Aion**. Dans la version

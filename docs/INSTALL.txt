@@ -1,8 +1,8 @@
-PETTRACKER AION 1.0.0
+PETTRACKER AION 1.0.1
 Aion 2 pet collection tracker • Windows x64
 
 GET STARTED
-1. Run PetTrackerAion-1.0.0-Setup.exe to install this independent fork.
+1. Run PetTrackerAion-1.0.1-Setup.exe to install this independent fork.
    Launch PetTracker Aion from the desktop or Start menu shortcut.
    Installation: %LOCALAPPDATA%\Programs\PetTrackerAion
    Collection and settings: %LOCALAPPDATA%\PetTrackerAion

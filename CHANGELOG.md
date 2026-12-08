@@ -1,5 +1,21 @@
 # Release notes
 
+## PetTracker Aion 1.0.1 — December 8, 2026
+
+- Keep the first payload of a newly discovered game connection, including the
+  character identity, instead of dropping it during the discovery interval.
+- Accept positive identity values across the supported integer range, retain
+  decoded characters awaiting account association and protect them from other flows.
+- Remember verified character/server pairs and require an explicit account link
+  for unknown characters. Preserve separate collections and reject stale link requests.
+- Defer replacement login collections until their character identity is known.
+- Quit the application and capture when the tracker X or native Close is used;
+  retain temporary hiding through the tray. Save failures remain retryable.
+- Keep connection reports free of character names, private paths and opaque network
+  bytes, with typed decoder and identity counters for troubleshooting.
+- Validate clean installations, switching, account boundaries and shutdown with
+  synthetic regression tests. Include corresponding source and SHA-256 hashes.
+
 ## PetTracker Aion 1.0.0 — November 2, 2026
 
 - Add collection, catalogue, session, settings and account access from the overlay.
