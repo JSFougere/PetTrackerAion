@@ -140,6 +140,8 @@ static class QuitChecks
             check(refused, "Update shutdown refuses a worker from an unexpected executable");
             using var monitor = WorkerExitMonitor.Open(pid, exe);
             check(!monitor.ExitedCleanly, "A running worker is not accepted as safely stopped");
+            var stopped = monitor.WaitForCleanExit(TimeSpan.FromSeconds(10));
+            check(!stopped.IsCompleted, "Quit waits for the real capture process to exit before closing the application");
             File.WriteAllText(gate, "");
             // Wait for actual exit for both success and failure codes. A false
             // ExitedCleanly while the child is still running cannot prove code 7.
@@ -160,6 +162,10 @@ static class QuitChecks
                 await Task.Delay(20);
             }
             check(monitor.ExitedCleanly == (exitCode == 0), "Update shutdown retains and checks real child exit code " + exitCode);
+            bool clean = true;
+            try { await stopped; }
+            catch (InvalidOperationException) { clean = false; }
+            check(clean == (exitCode == 0), "Quit confirms a clean process exit and reports a failed process exit " + exitCode);
         }
         finally
         {

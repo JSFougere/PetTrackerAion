@@ -1,5 +1,11 @@
 # Pet Tracker help
 
+The X on the tracker and Alt+F4 quit the application after saving progress and
+stopping capture. The tray icon disappears when shutdown completes. Use the tray's
+**Show / hide tracker** command or the tracker shortcut for temporary hiding.
+If saving or stopping capture fails, the app reports the error and stays available
+so you can retry without discarding progress.
+
 ## Tracker window is hidden
 
 Version 0.1.50 shows the overlay on a normal launch, even if it was hidden in the previous session. If the app is already running, right-click its Windows tray paw icon and choose **Show / hide tracker**. If **Only show over Aion 2** is enabled, bring the game to the foreground.

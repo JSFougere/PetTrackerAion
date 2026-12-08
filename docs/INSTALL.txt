@@ -45,6 +45,9 @@ Drag the header to move the tracker. Its gear opens Settings. Use the Windows
 tray paw icon if the tracker is hidden, fixed or passing clicks to the game.
 Double-click the tray icon to open Settings. Find a pet opens your tracked
 collection, farming maps and goals. The overlay shows activity and pinned targets.
+The tracker's X button and Alt+F4 quit the application completely after saving
+progress and stopping capture. Quit Pet Tracker in the tray uses the same exit.
+For temporary hiding, use Show / hide tracker in the tray or the tracker shortcut.
 
 Five recent pet types appear by default. Inactive rows fade after 20 seconds.
 New soul rewards or supported participated kills renew that pet's row. Expiry

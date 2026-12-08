@@ -81,27 +81,14 @@ public static class Program
         menu.Items.Add("Unlock tracker", null, async (s, e) => await host.UnlockPetOverlay());
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         menu.Items.Add("Help", null, (s, e) => host.OpenConnectionHelp());
-        bool quitting = false;
-        menu.Items.Add("Quit Pet Tracker", null, async (s, e) =>
+        var quit = new AppQuitController(host.StopWorkerForQuit, () =>
         {
-            if (quitting)
-                return;
-            quitting = true;
-            try
-            {
-                await host.StopWorkerForQuit();
-                tray.Visible = false;
-                app.Shutdown();
-            }
-            catch (Exception error)
-            {
-                Ui.Error(error);
-            }
-            finally
-            {
-                quitting = false;
-            }
-        });
+            tray.Visible = false;
+            host.Dispose();
+            app.Shutdown();
+        }, error => Ui.Error(error));
+        host.QuitAction = quit.RequestAsync;
+        menu.Items.Add("Quit Pet Tracker", null, async (s, e) => await host.RequestQuit());
         host.Updates.Available += version => tray.ShowBalloonTip(5000, "Pet Tracker update available", "Version " + version + " is available. Open Settings → Updates to download it.", System.Windows.Forms.ToolTipIcon.Info);
         host.Updates.Ready += version => tray.ShowBalloonTip(5000, "Pet Tracker update ready", "Version " + version + " is ready. Open Settings → Updates when you want to restart.", System.Windows.Forms.ToolTipIcon.Info);
         tray.DoubleClick += (s, e) => host.OpenPetOverlaySettings();

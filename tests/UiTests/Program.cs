@@ -81,6 +81,17 @@ public static class UiChecks
         var settings = new AppSettings { Visible = true, ExpireInactive = true, InactiveSeconds = 20 };
         var now = DateTimeOffset.UtcNow;
         var view = new WorkerView(1, profile, true, "Live", "Sample data", "Ranger", new(), "0123456789abcdef01234567", new() { new(1050, null, "", now.AddSeconds(-18.7)) }, null, now, 1, 0, 0, 0, settings, CollectionSynced: true);
+        OverlayQuitChecks.Run(Check, folder, view, Pump, ShowOffscreen);
+        if (args.Contains("--quit-only"))
+        {
+            var shutdownChecks = QuitChecks.Run(Check, folder, view).WaitAsync(TimeSpan.FromSeconds(20));
+            while (!shutdownChecks.IsCompleted) Pump(10);
+            shutdownChecks.GetAwaiter().GetResult();
+            Console.WriteLine($"PASS: {passed} quit checks");
+            host.Dispose();
+            app.Shutdown();
+            return;
+        }
         if (args.Contains("--farming-only"))
         {
             FarmingUiChecks.Run(Check, folder, view, Pump, ShowOffscreen);

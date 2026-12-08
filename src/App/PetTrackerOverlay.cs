@@ -128,7 +128,7 @@ public sealed class PetTrackerOverlay : Window
 
         controls.Children.Add(Action("\uE721", "Find a pet or mob", () => host.OpenPetFinder()));
         controls.Children.Add(Action("\uE713", "Tracker settings", host.OpenPetOverlaySettings));
-        controls.Children.Add(Action("\uE8BB", "Hide pet tracker", () => host.SetPetOverlayVisible(false)));
+        controls.Children.Add(Action("\uE8BB", "Quit Pet Tracker", () => _ = host.RequestQuit()));
         hideMax = new CheckBox
         {
             Content = "Hide maxed",
@@ -254,7 +254,9 @@ public sealed class PetTrackerOverlay : Window
             if (!allowClose)
             {
                 e.Cancel = true;
-                host.SetPetOverlayVisible(false);
+                // Defer native Close/Alt+F4 until WPF has left its Closing event;
+                // successful shutdown can then dispose this window without reentry.
+                Dispatcher.BeginInvoke(new Action(() => _ = host.RequestQuit()));
             }
         };
         SizeChanged += (s, e) =>

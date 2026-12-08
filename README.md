@@ -42,8 +42,9 @@ des collections de la V1.
   de test restent conservés. Ils ne sont pas importés automatiquement.
 - Aucun compte web, clé API ou connexion GitHub n'est nécessaire pour utiliser
   l'application. La V1 n'embarque aucun canal de mise à jour automatique.
-- La croix du petit tracker conserve son comportement de masquage. Utiliser
-  **Quit Pet Tracker** dans la zone de notification pour quitter l'application.
+- La croix du tracker quitte complètement l'application après sauvegarde et arrêt
+  de la capture. **Quit Pet Tracker** dans la zone de notification fait de même.
+  **Show / hide tracker** reste disponible pour un masquage temporaire.
 
 ## Fonctions du fork
 

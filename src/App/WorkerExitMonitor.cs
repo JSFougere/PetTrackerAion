@@ -44,5 +44,12 @@ public sealed class WorkerExitMonitor : IDisposable
         }
     }
 
+    public async Task WaitForCleanExit(TimeSpan timeout)
+    {
+        await worker.WaitForExitAsync().WaitAsync(timeout);
+        if (!ExitedCleanly)
+            throw new InvalidOperationException("Capture did not stop cleanly. Pet Tracker will stay open so you can retry.");
+    }
+
     public void Dispose() => worker.Dispose();
 }

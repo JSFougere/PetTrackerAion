@@ -18,6 +18,8 @@ public sealed class Host : IDisposable
     public bool OverlaySuppressedBySettings => settings is { IsVisible: true, WindowState: not WindowState.Minimized };
     public string? ConnectionError { get; private set; }
     public bool ActivityCheckOnStart { get; set; }
+    public Func<Task>? QuitAction { get; set; }
+    public Task RequestQuit() => QuitAction?.Invoke() ?? Task.CompletedTask;
     public AppUpdateService Updates { get; }
 
     bool updateStopping;
@@ -387,8 +389,8 @@ public sealed class Host : IDisposable
         StartHidden = minimized;
         if (minimized)
             return true;
-        // Closing the overlay hides this session; it must not make the next normal
-        // launch appear broken. Keep an empty tracker visible until activity arrives.
+        // A normal launch reveals the tracker even after an explicit tray hide.
+        // Keep an empty tracker visible until activity arrives.
         revealEmpty = true;
         return await Change(new("patch", Patch: SettingsPatch.Fields((nameof(AppSettings.Visible), true))));
     }
@@ -506,10 +508,22 @@ public sealed class Host : IDisposable
         updateStopping = true;
         try
         {
-            await Send(new("exit"));
-        }
-        catch (WorkerNotRunningException)
-        {
+            WorkerExitMonitor? monitor = null;
+            if (View?.WorkerProcessId is > 0)
+            {
+                try
+                {
+                    monitor = WorkerExitMonitor.Open(View.WorkerProcessId, Path.Combine(AppContext.BaseDirectory, "PetTracker.Capture.exe"));
+                }
+                catch (ArgumentException) { } // The last observed worker already exited.
+            }
+            using (monitor)
+            {
+                try { await Send(new("exit")); }
+                catch (WorkerNotRunningException) { }
+                if (monitor != null)
+                    await monitor.WaitForCleanExit(TimeSpan.FromSeconds(10));
+            }
         }
         catch
         {
@@ -549,6 +563,8 @@ public sealed class Host : IDisposable
 
     public void Dispose()
     {
+        if (disposed)
+            return;
         disposed = true;
         timer.Stop();
         Updates.Dispose();
