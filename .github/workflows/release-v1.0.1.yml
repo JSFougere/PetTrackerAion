@@ -1,0 +1,39 @@
+name: Publish PetTracker Aion v1.0.1
+on:
+  push:
+    branches: [fix/universal-character-detection]
+    paths: ['.github/workflows/release-v1.0.1.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pettracker-aion-release-v1.0.1
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'JSFougere/PetTrackerAion' && github.ref == 'refs/heads/fix/universal-character-detection'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Configure package cache
+        shell: pwsh
+        run: '"NUGET_PACKAGES=$env:USERPROFILE/.nuget/packages" >> $env:GITHUB_ENV'
+      - name: Run Windows regression suites
+        shell: pwsh
+        run: ./tools/Test.ps1
+      - name: Build normal Windows distribution
+        shell: pwsh
+        run: ./Build.ps1
+      - name: Verify assets and publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./tools/Publish-WindowsRelease.ps1 -Version 1.0.1 -Publish
