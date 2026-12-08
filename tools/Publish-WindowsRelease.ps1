@@ -52,7 +52,12 @@ function Find-Release {
     # authenticated collection and use its numeric release ID for verification.
     $listJson = & gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
     if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect existing releases.' }
-    $found = @($listJson | ConvertFrom-Json | Where-Object tag_name -EQ $tag)
+    $releases = @($listJson | ConvertFrom-Json)
+    $found = @($releases | Where-Object tag_name -EQ $tag)
+    if ($found.Count -eq 0) {
+        # An edited unpublished draft can expose GitHub's temporary untagged name.
+        $found = @($releases | Where-Object { $_.draft -and $_.name -eq "PetTracker Aion v$Version" })
+    }
     if ($found.Count -gt 1) { throw 'Ambiguous release tag.' }
     if ($found.Count -eq 1) { return $found[0] }
 }
@@ -66,8 +71,6 @@ if ($null -ne $existing) {
         if ($LASTEXITCODE -ne 0) { throw 'Cannot verify the draft source ancestry.' }
         $comparison = $comparisonJson | ConvertFrom-Json
         if ($comparison.status -notin @('ahead', 'identical')) { throw 'Draft source is not an ancestor of this build.' }
-        & gh api "repos/$env:GITHUB_REPOSITORY/releases/$($existing.id)" --method PATCH -f "target_commitish=$head" | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'Cannot update the unpublished draft target.' }
     }
 } else {
     & gh release create $tag --repo $env:GITHUB_REPOSITORY --target $head --title "PetTracker Aion v$Version" --notes-file (Join-Path $root "docs/RELEASE-$Version.md") --draft
@@ -76,15 +79,27 @@ if ($null -ne $existing) {
 }
 if ($null -eq $existing -or !$existing.draft) { throw 'Release draft not found.' }
 $releaseId = $existing.id
+$metadataFile = Join-Path $root 'build/release-metadata.json'
+$metadata = @{
+    tag_name = $tag; target_commitish = $head; name = "PetTracker Aion v$Version"
+    draft = $true; prerelease = $false
+    body = [IO.File]::ReadAllText((Join-Path $root "docs/RELEASE-$Version.md"))
+}
+[IO.File]::WriteAllText($metadataFile, ($metadata | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+& gh api "repos/$env:GITHUB_REPOSITORY/releases/$releaseId" --method PATCH --input $metadataFile | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Cannot preserve the unpublished draft tag and target.' }
 & gh release upload $tag @files --repo $env:GITHUB_REPOSITORY --clobber
 if ($LASTEXITCODE -ne 0) { throw 'Release asset upload failed.' }
 $json = & gh api "repos/$env:GITHUB_REPOSITORY/releases/$releaseId"
 if ($LASTEXITCODE -ne 0) { throw 'Cannot verify the uploaded assets.' }
 $remote = $json | ConvertFrom-Json
-if (!$remote.draft -or $remote.target_commitish -ne $head -or $remote.assets.Count -ne $files.Count) { throw 'Unexpected draft release contents.' }
+if (!$remote.draft -or $remote.tag_name -ne $tag -or $remote.target_commitish -ne $head -or $remote.assets.Count -ne $files.Count) { throw 'Unexpected draft release contents.' }
 foreach ($asset in $remote.assets) {
     if (!$hashes.ContainsKey($asset.name) -or $asset.state -ne 'uploaded' -or $asset.digest -ne ('sha256:' + $hashes[$asset.name])) { throw 'Uploaded release asset digest does not match the verified build.' }
 }
-& gh release edit $tag --repo $env:GITHUB_REPOSITORY --draft=false --latest
+$metadata.draft = $false
+$metadata.make_latest = 'true'
+[IO.File]::WriteAllText($metadataFile, ($metadata | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+& gh api "repos/$env:GITHUB_REPOSITORY/releases/$releaseId" --method PATCH --input $metadataFile | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Release publication failed.' }
 Write-Output "Published $tag from $head."

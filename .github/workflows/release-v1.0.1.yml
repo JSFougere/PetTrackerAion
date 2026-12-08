@@ -32,7 +32,7 @@ jobs:
       - name: Build normal Windows distribution
         shell: pwsh
         run: ./Build.ps1
-      - name: Verify draft assets by release ID and publish
+      - name: Preserve draft tag, verify assets and publish
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
